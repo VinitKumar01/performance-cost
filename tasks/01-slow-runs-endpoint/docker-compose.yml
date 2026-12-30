@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: flowpulse
+    ports:
+      - "5433:5432"
+    cpus: "1.0"
+    mem_limit: "512m"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+      - ./db:/db:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d flowpulse"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./src
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgres://app:app@postgres:5432/flowpulse
+    ports:
+      - "3001:3001"
+    cpus: "1.0"
+    mem_limit: "256m"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/health >/dev/null || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  k6:
+    image: grafana/k6:latest
+    profiles: ["bench"]
+    volumes:
+      - ./bench:/bench:ro
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
